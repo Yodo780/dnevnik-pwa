@@ -3,7 +3,7 @@
 // Схема: кэш-при-установке, отдаём из кэша, параллельно обновляем кэш (stale-while-revalidate).
 // Меняй VERSION при каждой правке файлов — старый кэш сотрётся сам.
 
-const VERSION = "diary-v3";
+const VERSION = "diary-v4";
 
 const SHELL = [
   "./",
