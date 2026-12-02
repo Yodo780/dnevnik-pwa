@@ -685,32 +685,39 @@ function installStateText(){
   return 'Открыто в браузере';
 }
 
+const IOS_STEPS = [
+  'Открой ссылку именно в Safari. В Chrome и YaBrowser значок не ставится.',
+  'Нажми значок «Поделиться» — квадрат со стрелкой вверх в нижней панели Safari.',
+  'Пролистай вниз и выбери «На экран Домой».',
+  'Нажми «Добавить». На рабочем столе появится значок «Дневник».',
+  'Открывай дневник из этого значка. Он работает даже без интернета.'
+];
+const ANDROID_STEPS = [
+  'Открой ссылку в Chrome.',
+  'Нажми меню из трёх точек вверху справа.',
+  'Выбери «Установить приложение» → «Установить».',
+  'Открывай дневник из появившегося значка.'
+];
+
+function stepsBlock(title, steps, note){
+  const rows = steps.map((s, i) =>
+    `<div style="display:flex;gap:10px;margin:0 0 10px">
+      <div style="min-width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--on-accent);
+      font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">${i + 1}</div>
+      <div style="flex:1;font-size:14px;line-height:1.4">${s}</div></div>`).join('');
+  return `<div class="sub" style="margin:16px 0 8px;font-weight:700">${title}</div>${note || ''}${rows}`;
+}
+
 function openInstallDialog(){
-  const steps = isIOS ? [
-    'Открой ссылку именно в Safari. В Chrome и YaBrowser значок не ставится.',
-    'Нажми значок «Поделиться» — квадрат со стрелкой вверх в нижней панели Safari.',
-    'Пролистай вниз и выбери «На экран Домой».',
-    'Нажми «Добавить». На рабочем столе появится значок «Дневник».',
-    'Открывай дневник из этого значка. Он работает даже без интернета.'
-  ] : [
-    'На Android: открой ссылку в Chrome.',
-    'Нажми меню из трёх точек вверху справа.',
-    'Выбери «Установить приложение» → «Установить».',
-    'Открывай дневник из появившегося значка.'
-  ];
-  const warn = isIOS ? `
-    <div class="sub" style="color:var(--danger)">Важно: сначала значок, потом записи.</div>
-    <div class="sub">Данные значка и данные страницы в Safari — два разных хранилища.
-    Записи, сделанные в Safari, в значке не появятся. Перенос между ними — кнопками «Экспорт» и «Импорт».</div>` : '';
+  const iosNote = `
+    <div class="sub" style="color:var(--danger);margin:0 0 6px">Важно: сначала значок, потом записи.</div>
+    <div class="sub" style="margin:0 0 10px">Данные значка и данные страницы в Safari — два разных хранилища.
+    Записи, сделанные в Safari, в значке не появятся. Перенос между ними — кнопками «Экспорт» и «Импорт».</div>`;
   openSheet(`
     <h3>Как установить</h3>
     <div class="sub">${installStateText()}</div>
-    ${warn}
-    <div style="margin:10px 0">${steps.map((s, i) =>
-      `<div style="display:flex;gap:10px;margin:0 0 10px">
-        <div style="min-width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--on-accent);
-        font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">${i + 1}</div>
-        <div style="flex:1;font-size:14px;line-height:1.4">${s}</div></div>`).join('')}</div>
+    ${stepsBlock('iPhone: Safari', IOS_STEPS, iosNote)}
+    ${stepsBlock('Android: Chrome', ANDROID_STEPS)}
     <div class="modalactions"><button class="ok" id="mOk">ПОНЯТНО</button></div>`);
   document.getElementById('mOk').onclick = closeSheet;
 }
