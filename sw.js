@@ -3,7 +3,7 @@
 // Схема: кэш-при-установке, отдаём из кэша, параллельно обновляем кэш (stale-while-revalidate).
 // Меняй VERSION при каждой правке файлов — старый кэш сотрётся сам.
 
-const VERSION = "diary-v4";
+const VERSION = "diary-v6";
 
 const SHELL = [
   "./",
@@ -13,7 +13,15 @@ const SHELL = [
   "./icons/icon-512.png",
   "./icons/maskable-512.png",
   "./icons/apple-touch-icon.png",
-  "./icons/icon-167.png"
+  "./icons/icon-167.png",
+  "./icons/cat/arms-f.png",
+  "./icons/cat/arms-m.png",
+  "./icons/cat/legs-f.png",
+  "./icons/cat/legs-m.png",
+  "./icons/cat/back-f.png",
+  "./icons/cat/back-m.png",
+  "./icons/cat/core-f.png",
+  "./icons/cat/core-m.png"
 ];
 
 self.addEventListener("install", (event) => {
