@@ -227,13 +227,14 @@ let selDate = todayKey();
 let activeTag = null;
 let chartExId = null;
 let chartCat = '';
-let chartSelIdx = -1;   // выбранная точка графика (тап), -1 = нет
+let chartSelDate = '';  // выбранная тапом точка: дата хранится и не смещается свайпом
 let chartPts = [];      // точки текущей отрисовки
 let chartX = null;      // функция координаты точки по индексу
 let chartOffset = 0;    // на сколько дней окно сдвинуто в прошлое
 let chartOffsetMax = 0; // максимум сдвига для текущих данных
-const CHART_WINDOW_DAYS = 30; // окно графика: 30 дней
-const CHART_SHOW_MAX = 7; // на холсте не более 7 точек, таблица — весь месяц
+const CHART_WINDOW_DAYS = 15; // окно графика: 15 дней (полмесяца), равномерная шкала дней
+
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 const $c = document.getElementById('content');
 const $top = document.getElementById('topbar');
@@ -616,9 +617,10 @@ function renderChart(){
     if (!pts.length){ hist.innerHTML = ''; return; }
     const rows = pts.map((p, i) => ({ p, i })).reverse();
     hist.innerHTML = `<div class="hint" style="margin:10px 0 2px">История тоннажа:</div>` +
-      rows.map(({ p, i }) => `<div class="histrow" data-i="${i}" style="display:flex;justify-content:space-between;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line);cursor:pointer;${i === chartSelIdx ? 'background:var(--panel2);' : ''}"><span>${fmtDate(p.date)}</span><b>${p.w}</b></div>`).join('');
+      rows.map(({ p, i }) => `<div class="histrow" data-d="${p.date}" style="display:flex;justify-content:space-between;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line);cursor:pointer;${p.date === chartSelDate ? 'background:var(--panel2);' : ''}"><span>${fmtDate(p.date)}</span><b>${p.w}</b></div>`).join('');
     hist.querySelectorAll('.histrow').forEach(el => el.onclick = () => {
-      chartSelIdx = +el.dataset.i; draw();
+      // Повторный тап по строке истории снимает выбор
+      chartSelDate = chartSelDate === el.dataset.d ? '' : el.dataset.d; draw();
     });
   };
   const draw = () => {
@@ -641,77 +643,130 @@ function renderChart(){
         const t = en.sets.reduce((sum, st) => sum + setToKg(st.w, st.u) * (st.r || 0), 0);
         return { date: s.date, w: Math.round(t * 10) / 10 };
       }).filter(Boolean);
-    // Окно 30 дней; сдвиг пальцем вправо показывает более ранние дни
+    // Готовый график на 2 месяца от текущей даты; окно 15 дней скользит по нему
+    const anchor = new Date();
+    const dayMs = 86400000;
+    const from = new Date(anchor); from.setDate(from.getDate() - 59);
+    const pre = pts.filter(p => { const d = new Date(p.date); return d >= from && d <= anchor; });
     const total = pts.length;
     let offsetMax = 0;
-    if (total > 1){
-      const span = Math.round((new Date(pts[total - 1].date) - new Date(pts[0].date)) / 86400000);
-      offsetMax = Math.max(0, span - CHART_WINDOW_DAYS + 1);
-    }
+    if (pre.length > 1)
+      offsetMax = Math.max(0, Math.round((anchor - new Date(pre[0].date)) / dayMs) - CHART_WINDOW_DAYS + 1);
     chartOffsetMax = offsetMax;
     chartOffset = Math.min(Math.max(chartOffset, 0), offsetMax);
-    if (total > CHART_WINDOW_DAYS){
-      const end = new Date(pts[total - 1].date);
-      end.setDate(end.getDate() - chartOffset);
-      const start = new Date(end);
-      start.setDate(start.getDate() - CHART_WINDOW_DAYS + 1);
-      pts = pts.filter(p => { const d = new Date(p.date); return d >= start && d <= end; });
-    }
+    // Окно: правый край — текущая дата минус сдвиг, левый — на 14 дней раньше
+    const winEnd = new Date(anchor);
+    winEnd.setDate(winEnd.getDate() - Math.round(chartOffset));
+    const winStart = new Date(winEnd);
+    winStart.setDate(winStart.getDate() - CHART_WINDOW_DAYS + 1);
+    const winPts = pts.filter(p => { const d = new Date(p.date); return d >= winStart && d <= winEnd; });
+    // Шкала тоннажа: максимум за 2 месяца, округлённый вверх до сотни
+    const preMax = Math.max(...pre.map(p => p.w), 100);
+    const axisMax = Math.ceil(preMax / 100) * 100;
     const hintEl = document.getElementById('chartHint');
     if (hintEl) hintEl.textContent = total > CHART_WINDOW_DAYS
-      ? `Окно: 30 дней, на графике не более 7 точек. Свайп вправо — более ранние дни. Тап по точке — значение и дата.` +
+      ? `График за последние 2 месяца. Свайп вправо — более ранние дни. Тап по точке — точное значение тоннажа.` +
         (chartOffset > 0 ? ` Сдвиг назад: ${Math.round(chartOffset)} дн.` : '')
       : 'Тоннаж за каждый тренировочный день (вес × повторы). Тап по точке — значение и дата.';
-    if (pts.length < 1){ chartPts = []; chartX = null; paintHist([]);
+    if (winPts.length < 1){ chartPts = []; chartX = null; paintHist([]);
       ctx.fillStyle = colMuted; ctx.font = '14px sans-serif';
       ctx.fillText('Нет данных', 150, 100); return; }
-    // На холсте показываем не более CHART_SHOW_MAX последних точек окна
-    const show = pts.length > CHART_SHOW_MAX ? pts.slice(pts.length - CHART_SHOW_MAX) : pts;
-    chartPts = show;
-    const padL = 40, padB = 28, padT = 12, padR = 12;
+    chartPts = winPts;
+    const padL = 40, padB = 28, padT = 24, padR = 12;
     const W = cv.width - padL - padR, H = cv.height - padT - padB;
-    const maxW = Math.max(...show.map(p => p.w)) * 1.15 || 1;
-    const x = i => padL + (show.length === 1 ? W / 2 : i * W / (show.length - 1));
-    const y = v => padT + H - (v / maxW) * H;
-    chartX = x;
-    paintHist(pts);
+    // Равномерная шкала: X зависит от даты, шаг на один день
+    const step = W / (CHART_WINDOW_DAYS - 1);
+    const x = p => padL + Math.round((new Date(p.date) - winStart) / dayMs) * step;
+    const y = v => padT + H - (v / axisMax) * H;
+    chartX = i => x(winPts[i]);
+    paintHist(winPts);
+    // Фон полосами по календарным месяцам: цвет месяца закреплён
+    const dark = state.theme === 'dark';
+    const colCur = dark ? '#1e1e1e' : '#ffffff';
+    const colPrev = dark ? '#2a2a2a' : '#ececec';
+    const regions = [];
+    for (let d = 0; d < CHART_WINDOW_DAYS; d++){
+      const dt = new Date(winStart); dt.setDate(dt.getDate() + d);
+      const m = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const x0 = padL + d * step - step / 2;
+      const x1 = x0 + step;
+      const last = regions[regions.length - 1];
+      if (last && last.m === m) last.x1 = x1; else regions.push({ m, x0, x1 });
+    }
+    // Полосы закреплены за календарным месяцем и не меняются при свайпе:
+    // чётный номер месяца — белый, нечётный — светло-серый
+    const isWhite = m => {
+      const p = m.split('-');
+      return (Number(p[0]) * 12 + Number(p[1])) % 2 === 0;
+    };
+    regions.forEach(r => {
+      const x0 = Math.max(r.x0, padL), x1 = Math.min(r.x1, padL + W);
+      ctx.fillStyle = isWhite(r.m) ? colCur : colPrev;
+      ctx.fillRect(x0, padT, x1 - x0, H);
+    });
+    // Название текущего месяца сверху, по центру его полосы
+    if (regions.length){
+      const curM = regions[regions.length - 1].m;
+      const mIdx = parseInt(curM.slice(5, 7), 10) - 1;
+      const mName = MONTHS[mIdx] || '';
+      ctx.font = 'bold 11px sans-serif';
+      const mw = ctx.measureText(mName).width;
+      const cur = regions[regions.length - 1];
+      ctx.fillStyle = colText;
+      ctx.fillText(mName, Math.min(Math.max((cur.x0 + cur.x1) / 2 - mw / 2, 2), cv.width - mw - 2), 14);
+    }
     ctx.strokeStyle = colLine; ctx.lineWidth = 1;
-    for (let g = 0; g <= 4; g++){
-      const gy = padT + H - g * H / 4;
+    // Деления шкалы тоннажа кратны 100
+    const stepY = axisMax <= 500 ? 100 : axisMax <= 1000 ? 200 : axisMax <= 2500 ? 500 : 1000;
+    for (let v = 0; v <= axisMax; v += stepY){
+      const gy = padT + H - (v / axisMax) * H;
       ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + W, gy); ctx.stroke();
       ctx.fillStyle = colMuted; ctx.font = '10px sans-serif';
-      ctx.fillText(String(Math.round(maxW * g / 4)), 4, gy + 3);
+      ctx.fillText(String(v), 4, gy + 3);
     }
+    // Верхнее деление — максимум шкалы
+    if (axisMax % stepY){
+      ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL + W, padT); ctx.stroke();
+      ctx.fillStyle = colMuted; ctx.font = '10px sans-serif';
+      ctx.fillText(String(axisMax), 4, padT + 3);
+    }
+    // Готовая линия за 2 месяца: рисуются все точки, окно обрезает холст
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, W, H); ctx.clip();
     ctx.strokeStyle = colAcc; ctx.lineWidth = 2; ctx.beginPath();
-    show.forEach((p, i) => i ? ctx.lineTo(x(i), y(p.w)) : ctx.moveTo(x(i), y(p.w)));
+    pre.forEach((p, i) => i ? ctx.lineTo(x(p), y(p.w)) : ctx.moveTo(x(p), y(p.w)));
     ctx.stroke();
-    // Подписи дат: справа налево, близкие точки пропускаем, иначе сливаются
-    ctx.font = '9px sans-serif';
-    const minGap = ctx.measureText('00 нояб.').width + 8;
-    const drawn = new Array(show.length).fill(false);
-    let lastX = Infinity;
-    for (let i = show.length - 1; i >= 0; i--){
-      if (i === show.length - 1 || lastX - x(i) >= minGap){ drawn[i] = true; lastX = x(i); }
-    }
-    show.forEach((p, i) => {
-      const sel = i === chartSelIdx;
-      if (sel){ ctx.strokeStyle = colAcc; ctx.lineWidth = 2; ctx.beginPath();
-        ctx.arc(x(i), y(p.w), 8, 0, 7); ctx.stroke(); }
+    // Точки ставим только на дни занятий
+    pre.forEach(p => {
       ctx.fillStyle = colAcc; ctx.beginPath();
-      ctx.arc(x(i), y(p.w), sel ? 5 : 4, 0, 7); ctx.fill();
-      if (drawn[i]){
-        ctx.fillStyle = colMuted; ctx.font = '9px sans-serif';
-        ctx.fillText(fmtDate(p.date), x(i) - 12, cv.height - 12);
-      }
+      ctx.arc(x(p), y(p.w), 4, 0, 7); ctx.fill();
     });
+    const selP = winPts.find(q => q.date === chartSelDate);
+    if (selP){ ctx.strokeStyle = colAcc; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.arc(x(selP), y(selP.w), 8, 0, 7); ctx.stroke(); }
+    ctx.restore();
+    // Шкала дней внизу: числа всех дней окна, справа налево с прореживанием
+    ctx.font = '8px sans-serif';
+    const minGap = ctx.measureText('00').width + 4;
+    let lastX = Infinity;
+    for (let d = CHART_WINDOW_DAYS - 1; d >= 0; d--){
+      const xx = padL + d * step;
+      if (d !== CHART_WINDOW_DAYS - 1 && lastX - xx < minGap) continue;
+      lastX = xx;
+      const dt = new Date(winStart); dt.setDate(dt.getDate() + d);
+      ctx.fillStyle = colMuted;
+      // Дни внизу — только числа, месяц читается сверху и по фону
+      ctx.fillText(String(dt.getDate()), xx - 5, cv.height - 12);
+    }
     // Подпись выбранной точки: тоннаж и дата над точкой
-    if (chartSelIdx >= 0 && chartSelIdx < show.length){
-      const p = show[chartSelIdx];
+    const selL = winPts.find(q => q.date === chartSelDate);
+    if (selL){
+      const p = selL;
       const lab = `${p.w} · ${fmtDate(p.date)}`;
       ctx.font = 'bold 11px sans-serif';
       const tw = ctx.measureText(lab).width;
-      const lx = Math.min(Math.max(x(chartSelIdx) - tw / 2, 2), cv.width - tw - 2);
-      const ly = Math.max(y(p.w) - 12, 11);
+      const lx = Math.min(Math.max(x(p) - tw / 2, 2), cv.width - tw - 2);
+      // Если точка у верхней кромки, подпись ставим под точкой
+      const ly = y(p.w) - 12 < 22 ? y(p.w) + 24 : y(p.w) - 12;
       // Подложка цвета панели скрывает линию, цвет текста даёт контраст
       ctx.fillStyle = colPanel;
       ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
@@ -719,19 +774,22 @@ function renderChart(){
       ctx.fillText(lab, lx, ly);
     }
   };
-  document.getElementById('chartSel').onchange = e => { chartExId = e.target.value; chartSelIdx = -1; draw(); };
+  document.getElementById('chartSel').onchange = e => { chartExId = e.target.value; chartSelDate = ''; draw(); };
   document.querySelectorAll('.catbtn').forEach(b => b.onclick = () => {
-    chartCat = b.dataset.cat; chartExId = ''; chartSelIdx = -1; renderChart();
+    chartCat = b.dataset.cat; chartExId = ''; chartSelDate = ''; renderChart();
   });
   const cvEl = document.getElementById('chart');
   cvEl.onclick = e => {
     if (panMoved){ panMoved = false; return; }
-    if (!chartPts.length || !chartX){ chartSelIdx = -1; draw(); return; }
+    if (!chartPts.length || !chartX){ chartSelDate = ''; draw(); return; }
     const rect = cvEl.getBoundingClientRect();
     const cx = (e.clientX - rect.left) * (cvEl.width / rect.width);
     let best = -1, bd = 1e9;
     chartPts.forEach((p, i) => { const d = Math.abs(chartX(i) - cx); if (d < bd){ bd = d; best = i; } });
-    chartSelIdx = bd <= 24 ? best : -1;
+    // chartPts совпадает с окном draw(), winPts здесь недоступен
+    // Повторный тап по той же точке снимает выбор
+    const tapped = bd <= 24 ? chartPts[best].date : '';
+    chartSelDate = tapped && tapped === chartSelDate ? '' : tapped;
     draw();
   };
   // Сдвиг пальцем: вправо — к более ранним дням
