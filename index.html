@@ -677,7 +677,8 @@ function renderChart(){
     // Равномерная шкала: X зависит от даты, шаг на один день
     const step = W / (CHART_WINDOW_DAYS - 1);
     const x = p => padL + Math.round((new Date(p.date) - winStart) / dayMs) * step;
-    const y = v => padT + H - (v / axisMax) * H;
+    // Точку не даём выйти за верхний край: шкала не обрезает кружок
+    const y = v => Math.max(padT + 10, padT + H - (v / axisMax) * H);
     chartX = i => x(winPts[i]);
     paintHist(winPts);
     // Фон полосами по календарным месяцам: цвет месяца закреплён
@@ -717,7 +718,9 @@ function renderChart(){
     }
     ctx.strokeStyle = colLine; ctx.lineWidth = 1;
     // Деления шкалы тоннажа кратны 100
-    const stepY = axisMax <= 500 ? 100 : axisMax <= 1000 ? 200 : axisMax <= 2500 ? 500 : 1000;
+    // Шаг кратен 100; берём первый шаг, при котором делений не больше шести
+    const stepsY = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000];
+    const stepY = stepsY.find(s => axisMax / s <= 6) || stepsY[stepsY.length - 1];
     for (let v = 0; v <= axisMax; v += stepY){
       const gy = padT + H - (v / axisMax) * H;
       ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + W, gy); ctx.stroke();
@@ -766,7 +769,7 @@ function renderChart(){
       const tw = ctx.measureText(lab).width;
       const lx = Math.min(Math.max(x(p) - tw / 2, 2), cv.width - tw - 2);
       // Если точка у верхней кромки, подпись ставим под точкой
-      const ly = y(p.w) - 12 < 22 ? y(p.w) + 24 : y(p.w) - 12;
+      const ly = y(p.w) - 12 < padT + 4 ? y(p.w) + 24 : y(p.w) - 12;
       // Подложка цвета панели скрывает линию, цвет текста даёт контраст
       ctx.fillStyle = colPanel;
       ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
@@ -885,7 +888,13 @@ function renderSettings(){
     const r = new FileReader();
     r.onload = () => { try {
         const s = JSON.parse(r.result);
-        if (!Array.isArray(s.sessions)) throw new Error('bad');
+        if (!Array.isArray(s.sessions) || !Array.isArray(s.exercises)) throw new Error('bad');
+        // Файл APK содержит числовые id — приводим к строкам, как в PWA
+        s.exercises.forEach(x => { x.id = String(x.id); });
+        s.sessions.forEach(d => {
+          if (!d.durationMin) d.durationMin = 0;
+          (d.entries || []).forEach(en => { en.exId = String(en.exId); });
+        });
         state = s; if (!s.theme) s.theme = 'auto'; if (!s.sex) s.sex = 'f'; save(); applyTheme();
         toast('Записи загружены'); goScreen('calendar');
       } catch { toast('Файл не подошёл'); } };
