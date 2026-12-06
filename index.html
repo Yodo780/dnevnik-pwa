@@ -601,7 +601,7 @@ function renderChart(){
     <div class="field" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">${catRow}</div>
     <select id="chartSel"><option value="">— выбери упражнение —</option>${sel}</select>
     <div id="chartWrap"><canvas id="chart" width="352" height="200"></canvas>
-    <div class="hint">Максимальный рабочий вес в каждом тренировочном дне.</div></div>`;
+    <div class="hint">Тоннаж за каждый тренировочный день (вес × повторы).</div></div>`;
   const draw = () => {
     const ex = exById(document.getElementById('chartSel').value);
     const cv = document.getElementById('chart'); const ctx = cv.getContext('2d');
@@ -616,8 +616,9 @@ function renderChart(){
       .map(s => {
         const en = s.entries.find(e => e.exId === ex.id);
         if (!en || !en.sets.length) return null;
-        const w = Math.max(...en.sets.map(st => setVal(st.w, st.u)));
-        return { date: s.date, w: Math.round(w * 10) / 10 };
+        // Тоннаж: сумма вес × повторы за день; подходы на время дают 0
+        const t = en.sets.reduce((sum, st) => sum + setToKg(st.w, st.u) * (st.r || 0), 0);
+        return { date: s.date, w: Math.round(t * 10) / 10 };
       }).filter(Boolean);
     if (pts.length < 1){ ctx.fillStyle = colMuted; ctx.font = '14px sans-serif';
       ctx.fillText('Нет данных', 150, 100); return; }
