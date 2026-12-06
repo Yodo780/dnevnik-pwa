@@ -64,7 +64,7 @@
   .monthnav{display:flex; align-items:center; justify-content:center; gap:18px; padding:6px 0 10px}
   .monthnav b{font-size:16px}
   .monthnav button{background:none; border:none; color:var(--muted); font-size:20px; cursor:pointer}
-  #calGrid{display:grid; grid-template-columns:repeat(7,1fr); gap:2px; text-align:center}
+  #calGrid{display:grid; grid-template-columns:repeat(7,1fr); gap:2px; text-align:center; touch-action:pan-y; user-select:none; -webkit-user-select:none}
   #calGrid .wd{color:var(--muted); font-size:12px; padding:6px 0; text-transform:lowercase}
   .day{min-height:44px; border:none; background:none; color:var(--text); font-size:14px;
     cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; padding:2px 0}
@@ -309,6 +309,39 @@ function renderCalendar(){
   $c.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
     viewDate.setMonth(viewDate.getMonth() + Number(b.dataset.nav)); renderCalendar();
   });
+  // Горизонтальный свайп листает месяц: сетка идёт за пальцем, отпуск — перелистывание с анимацией
+  const grid = $c.querySelector('#calGrid');
+  let swOn = false, swLock = '', swSx = 0, swSy = 0, swDx = 0;
+  grid.addEventListener('pointerdown', e => { swOn = true; swLock = ''; swSx = e.clientX; swSy = e.clientY; swDx = 0; grid.style.transition = 'none'; });
+  grid.addEventListener('pointermove', e => {
+    if (!swOn) return;
+    swDx = e.clientX - swSx; const dy = e.clientY - swSy;
+    if (!swLock){ if (Math.abs(swDx) > 10 && Math.abs(swDx) > Math.abs(dy)) swLock = 'x'; else if (Math.abs(dy) > 10) swLock = 'y'; }
+    if (swLock === 'x'){
+      grid.style.transform = `translateX(${swDx * 0.35}px)`;
+      grid.style.opacity = String(Math.max(0.35, 1 - Math.abs(swDx) / 350));
+    }
+  });
+  const swEnd = () => {
+    if (!swOn) return; swOn = false;
+    grid.style.transition = 'transform .18s ease, opacity .18s ease';
+    if (swLock === 'x' && Math.abs(swDx) > 60){
+      const dir = swDx < 0 ? 1 : -1;
+      grid.style.transform = `translateX(${dir * -70}px)`; grid.style.opacity = '0';
+      grid.addEventListener('click', e => e.stopPropagation(), { capture: true, once: true });
+      setTimeout(() => {
+        viewDate.setMonth(viewDate.getMonth() + dir); renderCalendar();
+        const g2 = $c.querySelector('#calGrid');
+        g2.style.transition = 'none'; g2.style.transform = `translateX(${dir * 70}px)`; g2.style.opacity = '0';
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          g2.style.transition = 'transform .22s ease, opacity .22s ease';
+          g2.style.transform = 'translateX(0)'; g2.style.opacity = '1';
+        }));
+      }, 110);
+    } else { grid.style.transform = 'translateX(0)'; grid.style.opacity = '1'; }
+  };
+  grid.addEventListener('pointerup', swEnd);
+  grid.addEventListener('pointercancel', swEnd);
   $c.querySelectorAll('.day').forEach(b => b.onclick = () => {
     selDate = b.dataset.date;
     const d = parseKey(selDate); viewDate = new Date(d.getFullYear(), d.getMonth(), 1);
