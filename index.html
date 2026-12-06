@@ -227,6 +227,9 @@ let selDate = todayKey();
 let activeTag = null;
 let chartExId = null;
 let chartCat = '';
+let chartSelIdx = -1;   // выбранная точка графика (тап), -1 = нет
+let chartPts = [];      // точки текущей отрисовки
+let chartX = null;      // функция координаты точки по индексу
 
 const $c = document.getElementById('content');
 const $top = document.getElementById('topbar');
@@ -601,7 +604,19 @@ function renderChart(){
     <div class="field" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">${catRow}</div>
     <select id="chartSel"><option value="">— выбери упражнение —</option>${sel}</select>
     <div id="chartWrap"><canvas id="chart" width="352" height="200"></canvas>
-    <div class="hint">Тоннаж за каждый тренировочный день (вес × повторы).</div></div>`;
+    <div class="hint">Тоннаж за каждый тренировочный день (вес × повторы). Тап по точке — значение и дата.</div>
+    <div id="chartHist"></div></div>`;
+  const paintHist = (pts) => {
+    const hist = document.getElementById('chartHist');
+    if (!hist) return;
+    if (!pts.length){ hist.innerHTML = ''; return; }
+    const rows = pts.map((p, i) => ({ p, i })).reverse();
+    hist.innerHTML = `<div class="hint" style="margin:10px 0 2px">История тоннажа:</div>` +
+      rows.map(({ p, i }) => `<div class="histrow" data-i="${i}" style="display:flex;justify-content:space-between;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line);cursor:pointer;${i === chartSelIdx ? 'background:var(--panel2);' : ''}"><span>${fmtDate(p.date)}</span><b>${p.w}</b></div>`).join('');
+    hist.querySelectorAll('.histrow').forEach(el => el.onclick = () => {
+      chartSelIdx = +el.dataset.i; draw();
+    });
+  };
   const draw = () => {
     const ex = exById(document.getElementById('chartSel').value);
     const cv = document.getElementById('chart'); const ctx = cv.getContext('2d');
@@ -620,13 +635,17 @@ function renderChart(){
         const t = en.sets.reduce((sum, st) => sum + setToKg(st.w, st.u) * (st.r || 0), 0);
         return { date: s.date, w: Math.round(t * 10) / 10 };
       }).filter(Boolean);
-    if (pts.length < 1){ ctx.fillStyle = colMuted; ctx.font = '14px sans-serif';
+    if (pts.length < 1){ chartPts = []; chartX = null; paintHist([]);
+      ctx.fillStyle = colMuted; ctx.font = '14px sans-serif';
       ctx.fillText('Нет данных', 150, 100); return; }
+    chartPts = pts;
     const padL = 40, padB = 28, padT = 12, padR = 12;
     const W = cv.width - padL - padR, H = cv.height - padT - padB;
     const maxW = Math.max(...pts.map(p => p.w)) * 1.15 || 1;
     const x = i => padL + (pts.length === 1 ? W / 2 : i * W / (pts.length - 1));
     const y = v => padT + H - (v / maxW) * H;
+    chartX = x;
+    paintHist(pts);
     ctx.strokeStyle = colLine; ctx.lineWidth = 1;
     for (let g = 0; g <= 4; g++){
       const gy = padT + H - g * H / 4;
@@ -638,16 +657,39 @@ function renderChart(){
     pts.forEach((p, i) => i ? ctx.lineTo(x(i), y(p.w)) : ctx.moveTo(x(i), y(p.w)));
     ctx.stroke();
     pts.forEach((p, i) => {
+      const sel = i === chartSelIdx;
+      if (sel){ ctx.strokeStyle = colAcc; ctx.lineWidth = 2; ctx.beginPath();
+        ctx.arc(x(i), y(p.w), 8, 0, 7); ctx.stroke(); }
       ctx.fillStyle = colAcc; ctx.beginPath();
-      ctx.arc(x(i), y(p.w), 4, 0, 7); ctx.fill();
+      ctx.arc(x(i), y(p.w), sel ? 5 : 4, 0, 7); ctx.fill();
       ctx.fillStyle = colMuted; ctx.font = '9px sans-serif';
       ctx.fillText(fmtDate(p.date), x(i) - 12, cv.height - 12);
     });
+    // Подпись выбранной точки: тоннаж и дата над точкой
+    if (chartSelIdx >= 0 && chartSelIdx < pts.length){
+      const p = pts[chartSelIdx];
+      const lab = `${p.w} · ${fmtDate(p.date)}`;
+      ctx.font = 'bold 11px sans-serif';
+      const tw = ctx.measureText(lab).width;
+      ctx.fillStyle = colAcc;
+      ctx.fillText(lab, Math.min(Math.max(x(chartSelIdx) - tw / 2, 2), cv.width - tw - 2),
+        Math.max(y(p.w) - 12, 11));
+    }
   };
-  document.getElementById('chartSel').onchange = e => { chartExId = e.target.value; draw(); };
+  document.getElementById('chartSel').onchange = e => { chartExId = e.target.value; chartSelIdx = -1; draw(); };
   document.querySelectorAll('.catbtn').forEach(b => b.onclick = () => {
-    chartCat = b.dataset.cat; chartExId = ''; renderChart();
+    chartCat = b.dataset.cat; chartExId = ''; chartSelIdx = -1; renderChart();
   });
+  const cvEl = document.getElementById('chart');
+  cvEl.onclick = e => {
+    if (!chartPts.length || !chartX){ chartSelIdx = -1; draw(); return; }
+    const rect = cvEl.getBoundingClientRect();
+    const cx = (e.clientX - rect.left) * (cvEl.width / rect.width);
+    let best = -1, bd = 1e9;
+    chartPts.forEach((p, i) => { const d = Math.abs(chartX(i) - cx); if (d < bd){ bd = d; best = i; } });
+    chartSelIdx = bd <= 24 ? best : -1;
+    draw();
+  };
   draw();
 }
 
