@@ -625,6 +625,8 @@ function renderChart(){
     const colLine  = css.getPropertyValue('--line').trim()  || '#333';
     const colMuted = css.getPropertyValue('--muted').trim() || '#888';
     const colAcc   = css.getPropertyValue('--accent').trim() || '#3ddc84';
+    const colText  = css.getPropertyValue('--text').trim()   || '#e8e8e8';
+    const colPanel = css.getPropertyValue('--panel').trim()  || '#1e1e1e';
     if (!ex){ ctx.fillStyle = colMuted; ctx.font = '14px sans-serif';
       ctx.fillText('Нет данных', 150, 100); return; }
     const pts = state.sessions.slice().sort((a, b) => a.date.localeCompare(b.date))
@@ -671,9 +673,13 @@ function renderChart(){
       const lab = `${p.w} · ${fmtDate(p.date)}`;
       ctx.font = 'bold 11px sans-serif';
       const tw = ctx.measureText(lab).width;
-      ctx.fillStyle = colAcc;
-      ctx.fillText(lab, Math.min(Math.max(x(chartSelIdx) - tw / 2, 2), cv.width - tw - 2),
-        Math.max(y(p.w) - 12, 11));
+      const lx = Math.min(Math.max(x(chartSelIdx) - tw / 2, 2), cv.width - tw - 2);
+      const ly = Math.max(y(p.w) - 12, 11);
+      // Подложка цвета панели скрывает линию, цвет текста даёт контраст
+      ctx.fillStyle = colPanel;
+      ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
+      ctx.fillStyle = colText;
+      ctx.fillText(lab, lx, ly);
     }
   };
   document.getElementById('chartSel').onchange = e => { chartExId = e.target.value; chartSelIdx = -1; draw(); };
