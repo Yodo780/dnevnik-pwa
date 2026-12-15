@@ -107,6 +107,17 @@
   .sug button{background:var(--panel2); border:1px solid var(--line); color:var(--text);
     border-radius:8px; padding:6px 10px; font-size:13px; cursor:pointer}
   .sug button:hover{color:var(--accent); border-color:var(--accent)}
+  /* выпадающий список названий в строке ввода упражнения */
+  .sugwrap{position:relative; flex:1}
+  .sugwrap input{width:100%}
+  .sugdrop{display:none; position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:40;
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    max-height:190px; overflow:auto; box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .sugdrop.open{display:block}
+  .sugdrop button{display:block; width:100%; text-align:left; background:none; border:none;
+    border-bottom:1px solid var(--line); color:var(--text); padding:10px 12px; font-size:14px; cursor:pointer}
+  .sugdrop button:last-child{border-bottom:none}
+  .sugdrop button:hover{color:var(--accent)}
   /* график */
   #chartWrap{background:var(--panel); border-radius:12px; padding:10px; margin-top:8px}
   select, input[type=text], input[type=number]{background:var(--panel2); color:var(--text);
@@ -175,7 +186,7 @@
 'use strict';
 /* ==== данные ==== */
 const KEY = 'fitnesDemoV2';
-const APP_VERSION = '0.21';
+const APP_VERSION = '0.24';
 const LB2KG = 0.4536;
 /* Уникальный id упражнения: время + счётчик, чтобы не повториться в одну миллисекунду */
 let uidN = 0;
@@ -185,6 +196,7 @@ const TAGS = {
   back:  { label: 'Спина', color: '#4f9ce8' },
   arms:  { label: 'Руки',  color: '#e86a5a' },
   core:  { label: 'Кор',   color: '#b678e8' },
+  chest: { label: 'Грудь', color: '#88e0c7' },
 };
 /* Картинка категории: берётся по полу из state.sex */
 function catIcon(tag){
@@ -261,6 +273,11 @@ function openSheet(html){
 }
 function closeSheet(){ document.getElementById('modal').classList.remove('open'); }
 document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeSheet(); });
+/* Клик вне строки ввода закрывает выпадающий список названий */
+document.addEventListener('pointerdown', e => {
+  const w = e.target.closest('.sugwrap');
+  document.querySelectorAll('.sugdrop.open').forEach(d => { if (!w || !w.contains(d)) d.classList.remove('open'); });
+});
 
 /* ==== экран: календарь ==== */
 function renderCalendar(){
@@ -275,18 +292,23 @@ function renderCalendar(){
     const k = dKey(d);
     const s = sessionOn(k);
     const out = d.getMonth() !== m;
+    // Пустая сессия без упражнений днём не считается
+    const hasW = s && s.entries.length;
     const dots = s ? s.entries.map(en => {
       const t = exById(en.exId); return t ? `<span class="dot" style="background:${TAGS[t.tag].color}"></span>` : '';
     }).join('') : '';
-    const cls = ['day', out && 'out', k === todayKey() && 'today', s && 'wk', k === selDate && 'sel'].filter(Boolean).join(' ');
+    const cls = ['day', out && 'out', k === todayKey() && 'today', hasW && 'wk', k === selDate && 'sel'].filter(Boolean).join(' ');
     cells += `<button class="${cls}" data-date="${k}"><span class="n">${d.getDate()}</span><span class="dots">${dots}</span></button>`;
   }
-  const s = sessionOn(selDate);
+  const ss = sessionOn(selDate);
+  // Пустая сессия без упражнений днём не считается занятым
+  const s = ss && ss.entries.length ? ss : null;
   let info;
   if (s){
     info = `<div id="dayInfo" class="center">
       <div class="big">${fmtDate(selDate)}</div>
       <button class="btn accent" data-go="workout">Открыть тренировку</button>
+      <button class="btn" data-copy="1" style="margin-top:8px">Скопировать упражнения с другого дня</button>
     </div>`;
   } else {
     info = `<div id="dayInfo" class="center">
@@ -365,7 +387,7 @@ function renderWorkout(){
     $c.innerHTML = `<div class="center sleep">Z z z</div><div class="center muted" style="font-size:22px">Тренировка отсутствует</div>`;
     return;
   }
-  $top.innerHTML = `<button id="todayBtn">${selDate === todayKey() ? 'Сегодня' : fmtDate(selDate)}</button><span style="flex:1"></span>`;
+  $top.innerHTML = `<button id="todayBtn">${selDate === todayKey() ? 'Сегодня' : fmtDate(selDate)}</button>${s.entries.length ? '<button id="copyBtn" class="iconbtn" title="Скопировать упражнения с другого дня">⧉</button>' : ''}<span style="flex:1"></span>`;
   const tagRow = Object.entries(TAGS).map(([k, t]) =>
     `<span data-tag="${k}" class="${activeTag === k ? 'on' : ''}" style="color:${t.color}">${t.label}</span>`).join('');
   let cards = '';
@@ -395,6 +417,7 @@ function renderWorkout(){
     <div class="tags">${tagRow}</div>
     ${cards || '<div class="center muted" style="padding-top:40px">Нет упражнений. Нажми «+» внизу.</div>'}`;
   document.getElementById('todayBtn').onclick = () => { selDate = todayKey(); renderWorkout(); };
+  const cb = document.getElementById('copyBtn'); if (cb) cb.onclick = openCopyDialog;
   $c.querySelectorAll('[data-tag]').forEach(el => el.onclick = () => {
     activeTag = activeTag === el.dataset.tag ? null : el.dataset.tag; renderWorkout();
   });
@@ -568,7 +591,7 @@ function openCopyDialog(){
   }).join('');
   openSheet(`
     <h3>Скопировать упражнения</h3>
-    <div class="sub">В день ${fmtDate(selDate)}. Вес и повторения не копируются</div>
+    <div class="sub">В день ${fmtDate(selDate)} Упражнения добавятся к имеющимся. Вес и повторения не копируются</div>
     ${rows}
     <div class="modalactions"><button class="cancel" id="mCancel">ОТМЕНА</button></div>`);
   document.getElementById('mCancel').onclick = closeSheet;
@@ -577,7 +600,9 @@ function openCopyDialog(){
     if (!sessionOn(selDate)) createSession(selDate);
     const s = sessionOn(selDate);
     s.entries = s.entries.concat(src.entries.map(en => ({ exId: en.exId, sets: [], c: en.c || '' })));
-    save(); closeSheet(); renderCalendar(); toast('Упражнения скопированы');
+    save(); closeSheet();
+    if (screen === 'workout') renderWorkout(); else renderCalendar();
+    toast('Упражнения скопированы');
   });
 }
 
@@ -587,9 +612,8 @@ function openExerciseDialog(){
     `<button class="btn tagbtn" data-tag="${k}" style="border-color:${t.color};color:${t.color}">${t.label}</button>`).join('');
   openSheet(`
     <h3>Новое упражнение</h3>
-    <div class="sub">Напиши название или выбери из записанных</div>
-    <div class="field"><input type="text" id="fName" placeholder="Например: Тяга верхнего блока" autocomplete="off" autocapitalize="sentences"></div>
-    <div class="sug" id="exSug"></div>
+    <div class="sub">Напиши название или выбери из записанных для этой категории</div>
+    <div class="field"><div class="sugwrap"><input type="text" id="fName" placeholder="Например: Тяга верхнего блока" autocomplete="off" autocapitalize="sentences"><div class="sugdrop" id="exSug"></div></div></div>
     <div class="field" style="flex-wrap:wrap;gap:8px">${options}</div>
     <div class="modalactions">
       <button class="cancel" id="mCancel">ОТМЕНА</button>
@@ -597,22 +621,34 @@ function openExerciseDialog(){
     </div>`);
   const nameInput = document.getElementById('fName');
   const sugBox = document.getElementById('exSug');
-  const paintSug = () => {
+  let tag = state.lastTag || 'legs';
+  let skipFocusPaint = false;
+  /* open=true показывает список; при открытии диалога список скрыт, чтобы не закрывать категории */
+  const paintSug = (open) => {
     const q = nameInput.value.trim().toLowerCase();
-    const names = [...new Set(state.exercises.map(e => e.name))]
+    /* только названия выбранной категории */
+    const names = [...new Set(state.exercises.filter(e => e.tag === tag).map(e => e.name))]
       .filter(n => !q || n.toLowerCase().includes(q)).slice(0, 14);
     sugBox.innerHTML = names.map(n => `<button type="button" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+    sugBox.classList.toggle('open', !!open && names.length > 0);
     sugBox.querySelectorAll('button').forEach(b => b.onclick = () => {
-      nameInput.value = b.dataset.n; sugBox.innerHTML = ''; nameInput.focus();
+      nameInput.value = b.dataset.n; skipFocusPaint = true;
+      sugBox.classList.remove('open'); nameInput.focus();
     });
   };
-  nameInput.oninput = paintSug;
-  paintSug();
-  let tag = state.lastTag || 'legs';
-  const paint = () => document.querySelectorAll('.tagbtn').forEach(b =>
-    b.classList.toggle('accent', b.dataset.tag === tag));
+  nameInput.oninput = () => paintSug(true);
+  nameInput.onfocus = () => { if (skipFocusPaint) { skipFocusPaint = false; return; } paintSug(true); };
+  nameInput.onblur = () => { skipFocusPaint = false; };
+  paintSug(false);
+  /* выбранная кнопка получает заливку акцента: текст класса, а не цвет тега, иначе в тёмной теме сливается */
+  const paint = () => document.querySelectorAll('.tagbtn').forEach(b => {
+    const sel = b.dataset.tag === tag;
+    b.classList.toggle('accent', sel);
+    b.style.color = sel ? '' : TAGS[b.dataset.tag].color;
+    b.style.borderColor = sel ? '' : TAGS[b.dataset.tag].color;
+  });
   paint();
-  document.querySelectorAll('.tagbtn').forEach(b => b.onclick = () => { tag = b.dataset.tag; paint(); });
+  document.querySelectorAll('.tagbtn').forEach(b => b.onclick = () => { tag = b.dataset.tag; paint(); paintSug(false); });
   document.getElementById('mCancel').onclick = closeSheet;
   document.getElementById('mOk').onclick = () => {
     const name = document.getElementById('fName').value.trim();
